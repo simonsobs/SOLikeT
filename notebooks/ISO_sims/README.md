@@ -6,7 +6,7 @@ mocks, the cross-covariance between the probes, and run the joint fits.
 | Notebook | What it does |
 | --- | --- |
 | [`create_datasets.ipynb`](create_datasets.ipynb) | builds the smooth twins of the mocks at the fiducial |
-| [`create_cross_covariance.ipynb`](create_cross_covariance.ipynb) | builds the MFLike x lensing cross-covariance from the mocks |
+| [`create_cross_covariance.ipynb`](create_cross_covariance.ipynb) | builds the cross-covariance between the probes from the mocks |
 | [`analyse_datasets.ipynb`](analyse_datasets.ipynb) | evaluates and samples the joint likelihood, on the twins or the mocks |
 | [`generate_grid.ipynb`](generate_grid.ipynb) | writes and creates the cobaya grid of every model x dataset |
 
