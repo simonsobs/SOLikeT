@@ -12,7 +12,7 @@ mock:
   lensing_corrections: '{packages}/data/LensingLikelihood/corrections_lensing.sacc.fits'
   lensing_fiducial: '{packages}/data/LensingLikelihood/fiducial_lensing.sacc.fits'
   galaxy_kappa_data: '{soliket}/tests/data/unwise_g-so_kappa.sim.sacc.fits'
-  cross_cov: twins/example/cross/XCov_mflike_lensing.fits
+  cross_cov: twins/example/cross/XCov.fits
 
 twin:
   mflike_data: twins/example/mflike/mflike_smooth.fits
@@ -21,4 +21,4 @@ twin:
   lensing_corrections: '{packages}/data/LensingLikelihood/corrections_lensing.sacc.fits'
   lensing_fiducial: '{packages}/data/LensingLikelihood/fiducial_lensing.sacc.fits'
   galaxy_kappa_data: twins/example/galaxy_kappa/galaxy_kappa_smooth.sacc.fits
-  cross_cov: twins/example/cross/XCov_mflike_lensing.fits
+  cross_cov: twins/example/cross/XCov.fits

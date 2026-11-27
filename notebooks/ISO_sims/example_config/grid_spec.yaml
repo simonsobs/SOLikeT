@@ -17,23 +17,48 @@ models:
 
 # Dataset name -> probes (folders of probes/). Several probes are combined in one
 # MultiGaussianLikelihood; `cross_cov` (a key of paths.yaml) adds their
-# cross-covariance.
+# cross-covariance, from a file that may hold more probes than the dataset uses.
+# The probes' camb settings are merged with the last probe winning: keep
+# galaxy_kappa last, as it needs the highest precision.
 datasets:
   mflike:
     probes: [mflike]
   lensing:
     probes: [lensing]
+  galaxy_kappa:
+    probes: [galaxy_kappa]
   multigaussian_mflike_lensing:
     probes: [mflike, lensing]
     cross_cov: cross_cov
-  galaxy_kappa:
-    probes: [galaxy_kappa]
+  multigaussian_mflike_galaxy_kappa:
+    probes: [mflike, galaxy_kappa]
+    cross_cov: cross_cov
+  multigaussian_lensing_galaxy_kappa:
+    probes: [lensing, galaxy_kappa]
+    cross_cov: cross_cov
+  multigaussian_mflike_lensing_galaxy_kappa:
+    probes: [mflike, lensing, galaxy_kappa]
+    cross_cov: cross_cov
 
 # Grid groups: which models are run on which datasets.
 groups:
   lcdm:
     models: [lcdm]
-    datasets: [mflike, lensing, multigaussian_mflike_lensing, galaxy_kappa]
+    datasets:
+      - mflike
+      - lensing
+      - galaxy_kappa
+      - multigaussian_mflike_lensing
+      - multigaussian_mflike_galaxy_kappa
+      - multigaussian_lensing_galaxy_kappa
+      - multigaussian_mflike_lensing_galaxy_kappa
   extended:
     models: [mnu, neff, mnu_neff]
-    datasets: [mflike, lensing, multigaussian_mflike_lensing, galaxy_kappa]
+    datasets:
+      - mflike
+      - lensing
+      - galaxy_kappa
+      - multigaussian_mflike_lensing
+      - multigaussian_mflike_galaxy_kappa
+      - multigaussian_lensing_galaxy_kappa
+      - multigaussian_mflike_lensing_galaxy_kappa
