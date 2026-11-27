@@ -731,3 +731,31 @@ def test_former_shear_kappa_names_still_work():
     assert shear_kappa_block is cmb_lss_block
     assert shear_kappa_crosscov is cmb_lss_crosscov
     assert shear_kappa_limber is lss_kappa_limber
+
+
+def test_derivatives_from_sacc_do_not_need_fsky():
+    # The CAMB derivative does not depend on fsky, so data without f_sky_LAT in
+    # its metadata must work.
+    from soliket.cross_covariance import camb_lensing_derivatives_from_sacc
+
+    s = _tiny_mflike_sacc()
+    del s.metadata["f_sky_LAT"]
+    _, clp, dCllens = camb_lensing_derivatives_from_sacc(s)
+    assert dCllens.shape[1] == len(clp)
+
+
+def test_builders_given_derivatives_do_not_read_camb_metadata():
+    # With a precomputed derivative, only fsky is needed: data without the CAMB
+    # settings in its metadata must work.
+    from soliket.cross_covariance import cmb_lss_crosscov
+
+    dCllens, clp, _, _, combs = _cmb_lss_inputs()
+    s = _tiny_mflike_sacc()
+    for key in ["f_sky_LAT", "accuracy_params", "cosmo_params", "lmax"]:
+        del s.metadata[key]
+    like = _fake_lss_like(np.array([3, 4]), np.array([1.0, 2.0]), np.eye(2))
+
+    block = cmb_lss_crosscov(
+        s, like, {}, combs, fsky=0.5, derivatives=(None, clp, dCllens)
+    )
+    assert block.shape == (1, 2)

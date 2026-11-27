@@ -87,13 +87,9 @@ def cmb_lensing_crosscov(
     bundle (see :func:`camb_lensing_derivatives_from_sacc`) so a joint covariance
     shares one CAMB run across blocks; when omitted it is computed here.
     """
-    fsky, cosmo, accuracy, lmax = _resolve_inputs(
-        mflike_sacc.metadata, fsky, cosmo, accuracy, lmax
-    )
-    _, clp, dCllens = (
-        derivatives
-        if derivatives is not None
-        else camb_lensing_derivatives(cosmo, accuracy, lmax)
+    fsky = _resolve_fsky(mflike_sacc.metadata, fsky)
+    _, clp, dCllens = _derivatives(
+        mflike_sacc.metadata, cosmo, accuracy, lmax, derivatives
     )
 
     lmax_kk = lensing.binning_matrix.shape[1]
@@ -101,26 +97,43 @@ def cmb_lensing_crosscov(
     return cmb_lensing_block(dCllens, clp, cl_kk, fsky, combs, lensing.binning_matrix)
 
 
-def _resolve_inputs(md, fsky, cosmo, accuracy, lmax):
-    """Fill fsky/cosmo/accuracy/lmax from MFLike SACC metadata where not given."""
+def _metadata(md, key):
+    """A value of the MFLike SACC metadata, with a clear error if it is missing."""
+    if key not in md:
+        raise KeyError(
+            f"MFLike SACC metadata has no {key!r}; pass the corresponding "
+            "argument to the cross-covariance call explicitly."
+        )
+    return md[key]
 
-    def meta(key):
-        if key not in md:
-            raise KeyError(
-                f"MFLike SACC metadata has no {key!r}; pass the corresponding "
-                "argument to the cross-covariance call explicitly."
-            )
-        return md[key]
 
+def _resolve_fsky(md, fsky):
+    """fsky, from the MFLike SACC metadata if not given."""
     if fsky is None:
-        fsky = float(meta("f_sky_LAT"))
+        fsky = float(_metadata(md, "f_sky_LAT"))
+    return fsky
+
+
+def _resolve_camb_inputs(md, cosmo, accuracy, lmax):
+    """CAMB's cosmo/accuracy/lmax, from the MFLike SACC metadata where not given."""
     if accuracy is None:
-        accuracy = ast.literal_eval(meta("accuracy_params"))
+        accuracy = ast.literal_eval(_metadata(md, "accuracy_params"))
     if lmax is None:
-        lmax = int(meta("lmax")) + 1
+        lmax = int(_metadata(md, "lmax")) + 1
     if cosmo is None:
-        cosmo = _cosmo_camb_kwargs(ast.literal_eval(meta("cosmo_params")))
-    return fsky, cosmo, accuracy, lmax
+        cosmo = _cosmo_camb_kwargs(ast.literal_eval(_metadata(md, "cosmo_params")))
+    return cosmo, accuracy, lmax
+
+
+def _derivatives(md, cosmo, accuracy, lmax, derivatives):
+    """The given CAMB derivative bundle, or else one computed here.
+
+    The CAMB inputs are only read from the metadata when the bundle is computed.
+    """
+    if derivatives is not None:
+        return derivatives
+    cosmo, accuracy, lmax = _resolve_camb_inputs(md, cosmo, accuracy, lmax)
+    return camb_lensing_derivatives(cosmo, accuracy, lmax)
 
 
 def camb_lensing_derivatives_from_sacc(
@@ -135,10 +148,7 @@ def camb_lensing_derivatives_from_sacc(
     covariance shares one CAMB run instead of recomputing the (expensive)
     derivative per block.
     """
-    _, cosmo, accuracy, lmax = _resolve_inputs(
-        mflike_sacc.metadata, None, cosmo, accuracy, lmax
-    )
-    return camb_lensing_derivatives(cosmo, accuracy, lmax)
+    return _derivatives(mflike_sacc.metadata, cosmo, accuracy, lmax, None)
 
 
 def lensing_induced_cov(
@@ -160,14 +170,8 @@ def lensing_induced_cov(
     bundle to share one CAMB run across blocks. Returns the symmetric
     ``(n_cmb_data, n_cmb_data)`` matrix.
     """
-    fsky, cosmo, accuracy, lmax = _resolve_inputs(
-        mflike_sacc.metadata, fsky, cosmo, accuracy, lmax
-    )
-    _, _, dCllens = (
-        derivatives
-        if derivatives is not None
-        else camb_lensing_derivatives(cosmo, accuracy, lmax)
-    )
+    fsky = _resolve_fsky(mflike_sacc.metadata, fsky)
+    _, _, dCllens = _derivatives(mflike_sacc.metadata, cosmo, accuracy, lmax, derivatives)
     return lensing_induced_block(dCllens, fsky, combs)
 
 
@@ -209,13 +213,9 @@ def cmb_lss_crosscov(
     supplies a precomputed ``camb_lensing_derivatives`` bundle to share one CAMB run
     across blocks.
     """
-    fsky, cosmo, accuracy, lmax = _resolve_inputs(
-        mflike_sacc.metadata, fsky, cosmo, accuracy, lmax
-    )
-    _, clp, dCllens = (
-        derivatives
-        if derivatives is not None
-        else camb_lensing_derivatives(cosmo, accuracy, lmax)
+    fsky = _resolve_fsky(mflike_sacc.metadata, fsky)
+    _, clp, dCllens = _derivatives(
+        mflike_sacc.metadata, cosmo, accuracy, lmax, derivatives
     )
     spectra, windows = _lss_spectra_from_ell_zero(lss_like, params_values)
     n_ell = max(window.shape[1] for window in windows)
