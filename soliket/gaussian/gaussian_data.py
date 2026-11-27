@@ -587,11 +587,11 @@ class CrossCov(dict):
         """
         import os
 
-        import numpy as np
         import sacc
 
         from soliket.cross_covariance import (
             cmb_combs_from_spec_meta,
+            cmb_ids_from_spec_meta,
             cmb_lensing_crosscov,
         )
         from soliket.gaussian.gaussian import bandpower_ids
@@ -619,11 +619,7 @@ class CrossCov(dict):
 
         # Per-row CMB bandpower identities, in the block's own (spec_meta) build
         # order, in the same vocabulary as gaussian.bandpower_ids for mflike.
-        row_ids = [
-            (m["pol"], bool(m["hasYX_xsp"]), (m["t1"], m["t2"]), float(leff))
-            for m in spec_meta
-            for leff in np.asarray(m["leff"])
-        ]
+        row_ids = cmb_ids_from_spec_meta(spec_meta)
         # Trim the full-kappa columns to the bins the lensing likelihood keeps, so the
         # cross block and the lensing auto share one column order/identity.
         lens_indices = lensing_data.indices

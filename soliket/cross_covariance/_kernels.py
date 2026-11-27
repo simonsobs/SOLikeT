@@ -42,17 +42,28 @@ def cmb_lensing_block(dCllens, clp, cl_kk, fsky, cmb_combs, kk_binning):
     lmax_kk = kk_binning.shape[1]
     ell_kk = np.arange(lmax_kk)
     cl_kk = np.asarray(cl_kk)
-    kk_weight = 2.0 * cl_kk**2 / (2 * ell_kk + 1) / fsky
+    # Cov(C_L^kk, C_L^kk) per multipole.
+    kappa_cov = 2.0 * cl_kk**2 / (2 * ell_kk + 1) / fsky
+    return _cmb_kappa_response(dCllens, clp, kappa_cov, cmb_combs, kk_binning)
 
+
+def _cmb_kappa_response(dCllens, clp, kappa_cov, cmb_combs, binning):
+    """Cross-covariance between binned CMB spectra and a binned spectrum X.
+
+    ``kappa_cov[L]`` is the covariance between the power of the kappa field that
+    lenses the CMB and the spectrum X, per multipole from L = 0. ``binning`` is the
+    window matrix of X, also from L = 0.
+    """
+    n_ell = binning.shape[1]
     n_cmb = sum(weight.shape[0] for _, _, weight in cmb_combs)
-    out = np.zeros((n_cmb, kk_binning.shape[0]))
+    out = np.zeros((n_cmb, binning.shape[0]))
 
     row = 0
     for ind_camb, support, weight in cmb_combs:
-        deriv = dCllens[ind_camb][np.asarray(support)][:, :lmax_kk]
-        xcov = (2.0 / np.pi) * deriv / clp[:lmax_kk] * kk_weight
+        deriv = dCllens[ind_camb][np.asarray(support)][:, :n_ell]
+        xcov = (2.0 / np.pi) * deriv / clp[:n_ell] * kappa_cov
         xcov[:, 0:2] = 0.0
-        out[row : row + weight.shape[0], :] = weight @ (xcov @ kk_binning.T)
+        out[row : row + weight.shape[0], :] = weight @ (xcov @ binning.T)
         row += weight.shape[0]
     return out
 
@@ -100,9 +111,9 @@ def lensing_induced_block(dCllens, fsky, cmb_combs):
 def shear_kappa_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
     """Cross-covariance between binned CMB spectra and binned shear/galaxy-kappa.
 
-    Each LSS tracer contributes the same kernel as :func:`cmb_lensing_block` with
-    its own theory spectrum and bandpower windows; the per-tracer blocks are
-    concatenated along the LSS axis.
+    The lensed CMB responds to the kappa power, whose covariance with an LSS x
+    kappa spectrum is ``2 C_L^kk C_L^kX / ((2L+1) fsky)``, with ``C_L^kk`` taken
+    from ``clp``. The per-tracer blocks are concatenated along the LSS axis.
 
     Parameters
     ----------
@@ -111,9 +122,10 @@ def shear_kappa_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
     clp : ndarray
         Fiducial lensing-potential power.
     lss_spectra : list of ndarray
-        Unbinned theory ``C_ell^{shear x kappa}`` per LSS tracer.
+        Unbinned theory ``C_ell^{shear x kappa}`` per LSS tracer, from ell = 0.
     lss_binnings : list of ndarray
-        Bandpower-window matrix per LSS tracer, shape ``(n_bins, len(spectrum))``.
+        Bandpower-window matrix per LSS tracer, shape ``(n_bins, len(spectrum))``,
+        from ell = 0.
     fsky : float
         Sky fraction.
     cmb_combs : list of (int, ndarray, ndarray)
@@ -123,10 +135,35 @@ def shear_kappa_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
     -------
     ndarray, shape (n_cmb_data, sum_of_lss_bins)
     """
-    blocks = [
-        cmb_lensing_block(dCllens, clp, spectrum, fsky, cmb_combs, binning)
-        for spectrum, binning in zip(lss_spectra, lss_binnings)
-    ]
+    blocks = []
+    for spectrum, binning in zip(lss_spectra, lss_binnings):
+        n_ell = binning.shape[1]
+        ell = np.arange(n_ell)
+        cl_kk = np.pi / 2 * clp[:n_ell]
+        kappa_cov = 2.0 * cl_kk * np.asarray(spectrum)[:n_ell] / (2 * ell + 1) / fsky
+        blocks.append(_cmb_kappa_response(dCllens, clp, kappa_cov, cmb_combs, binning))
+    return np.hstack(blocks)
+
+
+def lensing_lss_block(cl_kk_total, lss_spectra, lss_binnings, fsky, kk_binning):
+    """Cross-covariance between binned C_L^kk and binned LSS x kappa spectra.
+
+    Both measured on the same kappa map: ``Cov(C_L^kk, C_L^kX) = 2 C_L^kk,tot
+    C_L^kX / ((2L+1) fsky)``, where ``cl_kk_total`` is the kappa power including the
+    reconstruction noise. All spectra and windows are indexed from L = 0. Returns
+    an array of shape ``(n_kk_bins, sum_of_lss_bins)``.
+    """
+    blocks = []
+    for spectrum, binning in zip(lss_spectra, lss_binnings):
+        n_ell = min(kk_binning.shape[1], binning.shape[1])
+        if len(cl_kk_total) < n_ell:
+            raise ValueError(
+                f"cl_kk_total has {len(cl_kk_total)} multipoles, {n_ell} are needed."
+            )
+        ell = np.arange(n_ell)
+        cl_kx = np.asarray(spectrum)[:n_ell]
+        cov_ell = 2.0 * cl_kk_total[:n_ell] * cl_kx / (2 * ell + 1) / fsky
+        blocks.append(kk_binning[:, :n_ell] @ (cov_ell[:, None] * binning[:, :n_ell].T))
     return np.hstack(blocks)
 
 

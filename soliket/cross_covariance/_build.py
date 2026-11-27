@@ -11,7 +11,12 @@ import ast
 import numpy as np
 
 from ._derivatives import camb_lensing_derivatives
-from ._kernels import cmb_lensing_block, lensing_induced_block, shear_kappa_block
+from ._kernels import (
+    cmb_lensing_block,
+    lensing_induced_block,
+    lensing_lss_block,
+    shear_kappa_block,
+)
 
 
 def _cosmo_camb_kwargs(cosmo):
@@ -46,6 +51,16 @@ def cmb_combs_from_spec_meta(spec_meta):
     return [
         (_POL_TO_CAMB[m["pol"]], np.asarray(m["bpw"].values), m["bpw"].weight.T)
         for m in spec_meta
+    ]
+
+
+def cmb_ids_from_spec_meta(spec_meta):
+    """Bandpower ids of the rows built from :func:`cmb_combs_from_spec_meta`, in the
+    vocabulary of :func:`soliket.gaussian.gaussian.bandpower_ids` for MFLike."""
+    return [
+        (m["pol"], bool(m["hasYX_xsp"]), (m["t1"], m["t2"]), float(leff))
+        for m in spec_meta
+        for leff in np.asarray(m["leff"])
     ]
 
 
@@ -201,5 +216,59 @@ def shear_kappa_crosscov(
         if derivatives is not None
         else camb_lensing_derivatives(cosmo, accuracy, lmax)
     )
-    cl_list, w_list = shear_kappa_limber(shearkappa_like, params_values)
-    return shear_kappa_block(dCllens, clp, cl_list, w_list, fsky, combs)
+    spectra, windows = _lss_spectra_from_ell_zero(shearkappa_like, params_values)
+    n_ell = max(window.shape[1] for window in windows)
+    if n_ell > dCllens.shape[1]:
+        raise ValueError(
+            f"The LSS windows reach ell = {n_ell - 1}, beyond the CAMB lmax of the "
+            f"lensing derivatives ({dCllens.shape[1] - 1}): pass a larger lmax."
+        )
+    return shear_kappa_block(dCllens, clp, spectra, windows, fsky, combs)
+
+
+def lensing_lss_crosscov(lensing, lss_like, params_values, kappa_noise, *, fsky):
+    """Compute the CMB-lensing x LSS x kappa cross-covariance block.
+
+    ``lensing`` and ``lss_like`` are evaluated likelihoods measured on the same
+    kappa map; ``params_values`` are the nuisance parameters of ``lss_like``.
+    ``kappa_noise`` is the reconstruction noise power N_L^kk from L = 0. Returns an
+    array of shape ``(n_kk_bins, n_lss_bins)``, in the two likelihoods' data order.
+    """
+    ells, window = lensing.get_binning(lensing.tracer_comb)
+    kk_binning = _window_from_ell_zero(ells, window)
+
+    spectra, windows = _lss_spectra_from_ell_zero(lss_like, params_values)
+    n_ell = max([kk_binning.shape[1]] + [window.shape[1] for window in windows])
+    if len(kappa_noise) < n_ell:
+        raise ValueError(
+            f"kappa_noise has {len(kappa_noise)} multipoles, {n_ell} are needed."
+        )
+    cl_kk = np.pi / 2 * lensing.provider.get_Cl(ell_factor=True)["pp"][:n_ell]
+    cl_kk_total = cl_kk + np.asarray(kappa_noise)[:n_ell]
+    return lensing_lss_block(cl_kk_total, spectra, windows, fsky, kk_binning)
+
+
+def _window_from_ell_zero(ells, window):
+    """Window matrix on the multipoles 0, 1, ..., max(ells), zero outside ells."""
+    full = np.zeros((window.shape[0], int(np.max(ells)) + 1))
+    full[:, np.asarray(ells, dtype=int)] = window
+    return full
+
+
+def _lss_spectra_from_ell_zero(lss_like, params_values):
+    """Unbinned spectra and windows of an LSS likelihood, from ell = 0.
+
+    The likelihood computes its spectra only on the multipoles its windows span;
+    the kernels index spectra and windows by multipole from 0.
+    """
+    cl_list, w_list = shear_kappa_limber(lss_like, params_values)
+    tracer_combs = lss_like.sacc_data.get_tracer_combinations()
+    spectra, windows = [], []
+    for tracer_comb, cl, window in zip(tracer_combs, cl_list, w_list):
+        ells = np.asarray(lss_like.get_binning(tracer_comb)[0], dtype=int)
+        window = _window_from_ell_zero(ells, window)
+        spectrum = np.zeros(window.shape[1])
+        spectrum[ells] = cl
+        spectra.append(spectrum)
+        windows.append(window)
+    return spectra, windows

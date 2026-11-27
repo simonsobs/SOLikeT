@@ -17,6 +17,7 @@ from soliket.cross_covariance import (
     cmb_lensing_block,
     lensing_induced_block,
     lensing_induced_cov,
+    lensing_lss_block,
     n1_crosscov_block,
     shear_kappa_block,
 )
@@ -577,29 +578,64 @@ def test_n1_crosscov_block_pins_ell_weighting():
     np.testing.assert_allclose(ratio, expected)
 
 
-def test_shear_kappa_block_concatenates_per_tracer_cmb_lensing_blocks():
+def _shear_kappa_inputs():
     L, lmax_lss = 8, 5
     rng = np.random.default_rng(5)
     dCllens = rng.random((4, L, L))
     clp = rng.random(L) + 1.0
-    cl1 = rng.random(lmax_lss) + 1.0
-    cl2 = rng.random(lmax_lss) + 1.0
     bin1 = np.zeros((2, lmax_lss))
     bin1[0, 2], bin1[1, 3] = 1.0, 1.0
     bin2 = np.zeros((3, lmax_lss))
     bin2[0, 2], bin2[1, 3], bin2[2, 4] = 1.0, 1.0, 1.0
     combs = [(0, np.array([2, 3, 4]), np.ones((1, 3)))]
+    return dCllens, clp, bin1, bin2, combs
 
-    block = shear_kappa_block(dCllens, clp, [cl1, cl2], [bin1, bin2], 0.5, combs)
+
+def test_shear_kappa_block_reduces_to_cmb_lensing_block_for_kappa():
+    # With kappa itself as the LSS field, C^kX = C^kk and the block must equal the
+    # CMB x lensing one.
+    dCllens, clp, bin1, bin2, combs = _shear_kappa_inputs()
+    cl_kk = np.pi / 2 * clp[: bin1.shape[1]]
+
+    block = shear_kappa_block(dCllens, clp, [cl_kk, cl_kk], [bin1, bin2], 0.5, combs)
 
     # one CMB datum, columns = tracer1 bins (2) + tracer2 bins (3)
     assert block.shape == (1, 5)
     expected = np.hstack(
         [
-            cmb_lensing_block(dCllens, clp, cl1, 0.5, combs, bin1),
-            cmb_lensing_block(dCllens, clp, cl2, 0.5, combs, bin2),
+            cmb_lensing_block(dCllens, clp, cl_kk, 0.5, combs, bin1),
+            cmb_lensing_block(dCllens, clp, cl_kk, 0.5, combs, bin2),
         ]
     )
+    np.testing.assert_allclose(block, expected)
+
+
+def test_shear_kappa_block_is_linear_in_the_lss_spectrum():
+    # Cov(C^kk, C^kX) is linear in C^kX, not quadratic.
+    dCllens, clp, bin1, _, combs = _shear_kappa_inputs()
+    cl = np.random.default_rng(6).random(bin1.shape[1]) + 1.0
+
+    block = shear_kappa_block(dCllens, clp, [cl], [bin1], 0.5, combs)
+    doubled = shear_kappa_block(dCllens, clp, [2 * cl], [bin1], 0.5, combs)
+
+    np.testing.assert_allclose(doubled, 2 * block)
+
+
+def test_lensing_lss_block_matches_gaussian_formula():
+    n_ell = 6
+    ell = np.arange(n_ell)
+    cl_kk_total = np.linspace(1.0, 2.0, n_ell)
+    cl_kg = np.linspace(0.5, 1.5, n_ell)
+    kk_binning = np.zeros((2, n_ell))
+    kk_binning[0, 2:4], kk_binning[1, 4:6] = 0.5, 0.5
+    lss_binning = np.zeros((1, n_ell))
+    lss_binning[0, 3:6] = 1.0 / 3
+
+    block = lensing_lss_block(cl_kk_total, [cl_kg], [lss_binning], 0.4, kk_binning)
+
+    cov_ell = 2 * cl_kk_total * cl_kg / (2 * ell + 1) / 0.4
+    expected = kk_binning @ np.diag(cov_ell) @ lss_binning.T
+    assert block.shape == (2, 1)
     np.testing.assert_allclose(block, expected)
 
 
@@ -618,3 +654,66 @@ def test_lensing_induced_cov_honours_explicit_combs():
 
     np.testing.assert_allclose(out, lensing_induced_block(dCllens, fsky, combs))
     assert out.shape == (4, 4)  # 2 combs x 2 bins, from the given combs not the SACC
+
+
+def _fake_lss_like(ells, cl, window):
+    """An LSS likelihood with one tracer pair, whose windows span only ``ells``."""
+    comb = ("gc", "ck")
+    return SimpleNamespace(
+        sacc_data=SimpleNamespace(get_tracer_combinations=lambda: [comb]),
+        get_binning=lambda tracer_comb: (np.asarray(ells), window),
+        get_unbinned_theory=lambda **params: [cl],
+    )
+
+
+def test_shear_kappa_crosscov_places_lss_spectra_at_their_multipoles():
+    # The likelihood's spectra and windows start at ell = 3, not 0: the builder
+    # must put them back at their multipoles before calling the kernel.
+    from soliket.cross_covariance import shear_kappa_crosscov
+
+    dCllens, clp, _, _, combs = _shear_kappa_inputs()
+    ells = np.array([3, 4])
+    cl = np.array([1.5, 2.5])
+    window = np.eye(2)
+    like = _fake_lss_like(ells, cl, window)
+
+    block = shear_kappa_crosscov(
+        _tiny_mflike_sacc(), like, {}, combs, fsky=0.5, derivatives=(None, clp, dCllens)
+    )
+
+    cl_full = np.zeros(5)
+    cl_full[ells] = cl
+    window_full = np.zeros((2, 5))
+    window_full[:, ells] = window
+    expected = shear_kappa_block(dCllens, clp, [cl_full], [window_full], 0.5, combs)
+    np.testing.assert_allclose(block, expected)
+
+
+def test_lensing_lss_crosscov_adds_noise_and_aligns_multipoles():
+    from soliket.cross_covariance import lensing_lss_crosscov
+
+    n_ell = 6
+    ell = np.arange(n_ell)
+    cl_pp = np.linspace(1.0, 2.0, 10)  # get_Cl(ell_factor=True)["pp"]
+    kk_window = np.zeros((2, n_ell))
+    kk_window[0, 2:4], kk_window[1, 4:6] = 0.5, 0.5
+    lensing = SimpleNamespace(
+        tracer_comb=("ck", "ck"),
+        get_binning=lambda tracer_comb: (ell, kk_window),
+        provider=SimpleNamespace(get_Cl=lambda ell_factor: {"pp": cl_pp}),
+    )
+    ells = np.array([3, 4, 5])
+    cl_kg = np.array([0.5, 1.0, 1.5])
+    like = _fake_lss_like(ells, cl_kg, np.full((1, 3), 1.0 / 3))
+    noise = np.full(n_ell, 0.25)
+
+    block = lensing_lss_crosscov(lensing, like, {}, noise, fsky=0.4)
+
+    cl_kk_total = np.pi / 2 * cl_pp[:n_ell] + noise
+    cl_kg_full = np.zeros(n_ell)
+    cl_kg_full[ells] = cl_kg
+    lss_window = np.zeros((1, n_ell))
+    lss_window[0, ells] = 1.0 / 3
+    cov_ell = 2 * cl_kk_total * cl_kg_full / (2 * ell + 1) / 0.4
+    expected = kk_window @ np.diag(cov_ell) @ lss_window.T
+    np.testing.assert_allclose(block, expected)
