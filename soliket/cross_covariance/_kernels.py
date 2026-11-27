@@ -108,8 +108,9 @@ def lensing_induced_block(dCllens, fsky, cmb_combs):
     return np.triu(out, 0) + np.triu(out, 1).T
 
 
-def shear_kappa_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
-    """Cross-covariance between binned CMB spectra and binned shear/galaxy-kappa.
+def cmb_lss_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
+    """Cross-covariance between binned CMB spectra and binned LSS x kappa spectra
+    (shear x kappa or galaxy x kappa).
 
     The lensed CMB responds to the kappa power, whose covariance with an LSS x
     kappa spectrum is ``2 C_L^kk C_L^kX / ((2L+1) fsky)``, with ``C_L^kk`` taken
@@ -122,7 +123,7 @@ def shear_kappa_block(dCllens, clp, lss_spectra, lss_binnings, fsky, cmb_combs):
     clp : ndarray
         Fiducial lensing-potential power.
     lss_spectra : list of ndarray
-        Unbinned theory ``C_ell^{shear x kappa}`` per LSS tracer, from ell = 0.
+        Unbinned theory ``C_ell^{kX}`` per LSS tracer pair, from ell = 0.
     lss_binnings : list of ndarray
         Bandpower-window matrix per LSS tracer, shape ``(n_bins, len(spectrum))``,
         from ell = 0.
@@ -222,3 +223,7 @@ def n1_crosscov_block(dCllens, clp, n1_normed_mat, fsky, cmb_combs, kk_binning):
         out[row : row + weight.shape[0], :] = product.sum(axis=2)
         row += weight.shape[0]
     return out
+
+
+# Former name, from when only shear x kappa was considered.
+shear_kappa_block = cmb_lss_block

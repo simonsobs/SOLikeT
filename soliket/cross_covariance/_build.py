@@ -13,9 +13,9 @@ import numpy as np
 from ._derivatives import camb_lensing_derivatives
 from ._kernels import (
     cmb_lensing_block,
+    cmb_lss_block,
     lensing_induced_block,
     lensing_lss_block,
-    shear_kappa_block,
 )
 
 
@@ -131,7 +131,7 @@ def camb_lensing_derivatives_from_sacc(
     Resolves ``cosmo``/``accuracy``/``lmax`` from the MFLike SACC metadata (each
     overridable) and runs CAMB a single time. Pass the returned ``(cls, clp,
     dCllens)`` bundle as ``derivatives=`` to :func:`cmb_lensing_crosscov`,
-    :func:`lensing_induced_cov` and :func:`shear_kappa_crosscov` so a joint
+    :func:`lensing_induced_cov` and :func:`cmb_lss_crosscov` so a joint
     covariance shares one CAMB run instead of recomputing the (expensive)
     derivative per block.
     """
@@ -171,25 +171,24 @@ def lensing_induced_cov(
     return lensing_induced_block(dCllens, fsky, combs)
 
 
-def shear_kappa_limber(shearkappa_like, params_values):
-    """Unbinned shear x CMB-lensing spectra and bandpower windows per LSS tracer.
+def lss_kappa_limber(lss_like, params_values):
+    """Unbinned LSS x kappa spectra (shear or galaxy x kappa) and bandpower windows,
+    per tracer pair of the likelihood.
 
     Thin wrapper over the likelihood's own theory: ``get_unbinned_theory`` returns
     the Limber spectra (including IA, redshift- and multiplicative-bias nuisance
     handling) and ``get_binning`` the bandpower windows. Returns
     ``(cl_unbinned_list, w_bins_list)``.
     """
-    sklike = shearkappa_like
-    cl_unbinned_list = sklike.get_unbinned_theory(**params_values)
-    w_bins_list = [
-        sklike.get_binning(comb)[1] for comb in sklike.sacc_data.get_tracer_combinations()
-    ]
+    cl_unbinned_list = lss_like.get_unbinned_theory(**params_values)
+    tracer_combs = lss_like.sacc_data.get_tracer_combinations()
+    w_bins_list = [lss_like.get_binning(comb)[1] for comb in tracer_combs]
     return cl_unbinned_list, w_bins_list
 
 
-def shear_kappa_crosscov(
+def cmb_lss_crosscov(
     mflike_sacc,
-    shearkappa_like,
+    lss_like,
     params_values,
     combs,
     *,
@@ -199,11 +198,13 @@ def shear_kappa_crosscov(
     lmax=None,
     derivatives=None,
 ):
-    """Compute the CMB-primary x shear/galaxy-kappa cross-covariance block.
+    """Compute the CMB-primary x LSS x kappa cross-covariance block.
 
-    Low-level entry point; ``fsky``/``cosmo``/``accuracy``/``lmax`` default to the
-    MFLike SACC metadata. ``params_values`` are the nuisance parameters the LSS
-    Limber spectra depend on. ``combs`` are the per-spectrum triples for the CMB
+    ``lss_like`` is an evaluated LSS x kappa likelihood: shear x kappa or galaxy x
+    kappa (``ShearKappaLikelihood``, ``GalaxyKappaLikelihood``). Low-level entry
+    point; ``fsky``/``cosmo``/``accuracy``/``lmax`` default to the MFLike SACC
+    metadata. ``params_values`` are the nuisance parameters the LSS Limber spectra
+    depend on. ``combs`` are the per-spectrum triples for the CMB
     (row) side -- see :func:`cmb_combs_from_spec_meta`. ``derivatives`` optionally
     supplies a precomputed ``camb_lensing_derivatives`` bundle to share one CAMB run
     across blocks.
@@ -216,23 +217,24 @@ def shear_kappa_crosscov(
         if derivatives is not None
         else camb_lensing_derivatives(cosmo, accuracy, lmax)
     )
-    spectra, windows = _lss_spectra_from_ell_zero(shearkappa_like, params_values)
+    spectra, windows = _lss_spectra_from_ell_zero(lss_like, params_values)
     n_ell = max(window.shape[1] for window in windows)
     if n_ell > dCllens.shape[1]:
         raise ValueError(
             f"The LSS windows reach ell = {n_ell - 1}, beyond the CAMB lmax of the "
             f"lensing derivatives ({dCllens.shape[1] - 1}): pass a larger lmax."
         )
-    return shear_kappa_block(dCllens, clp, spectra, windows, fsky, combs)
+    return cmb_lss_block(dCllens, clp, spectra, windows, fsky, combs)
 
 
 def lensing_lss_crosscov(lensing, lss_like, params_values, kappa_noise, *, fsky):
     """Compute the CMB-lensing x LSS x kappa cross-covariance block.
 
-    ``lensing`` and ``lss_like`` are evaluated likelihoods measured on the same
-    kappa map; ``params_values`` are the nuisance parameters of ``lss_like``.
-    ``kappa_noise`` is the reconstruction noise power N_L^kk from L = 0. Returns an
-    array of shape ``(n_kk_bins, n_lss_bins)``, in the two likelihoods' data order.
+    ``lensing`` and ``lss_like`` (shear x kappa or galaxy x kappa) are evaluated
+    likelihoods measured on the same kappa map; ``params_values`` are the nuisance
+    parameters of ``lss_like``. ``kappa_noise`` is the reconstruction noise power
+    N_L^kk from L = 0. Returns an array of shape ``(n_kk_bins, n_lss_bins)``, in the
+    two likelihoods' data order.
     """
     ells, window = lensing.get_binning(lensing.tracer_comb)
     kk_binning = _window_from_ell_zero(ells, window)
@@ -261,7 +263,7 @@ def _lss_spectra_from_ell_zero(lss_like, params_values):
     The likelihood computes its spectra only on the multipoles its windows span;
     the kernels index spectra and windows by multipole from 0.
     """
-    cl_list, w_list = shear_kappa_limber(lss_like, params_values)
+    cl_list, w_list = lss_kappa_limber(lss_like, params_values)
     tracer_combs = lss_like.sacc_data.get_tracer_combinations()
     spectra, windows = [], []
     for tracer_comb, cl, window in zip(tracer_combs, cl_list, w_list):
@@ -272,3 +274,8 @@ def _lss_spectra_from_ell_zero(lss_like, params_values):
         spectra.append(spectrum)
         windows.append(window)
     return spectra, windows
+
+
+# Former names, from when only shear x kappa was considered.
+shear_kappa_limber = lss_kappa_limber
+shear_kappa_crosscov = cmb_lss_crosscov

@@ -15,11 +15,11 @@ from soliket.cross_covariance import (
     camb_lensing_derivatives,
     cmb_combs_from_spec_meta,
     cmb_lensing_block,
+    cmb_lss_block,
     lensing_induced_block,
     lensing_induced_cov,
     lensing_lss_block,
     n1_crosscov_block,
-    shear_kappa_block,
 )
 
 
@@ -578,7 +578,7 @@ def test_n1_crosscov_block_pins_ell_weighting():
     np.testing.assert_allclose(ratio, expected)
 
 
-def _shear_kappa_inputs():
+def _cmb_lss_inputs():
     L, lmax_lss = 8, 5
     rng = np.random.default_rng(5)
     dCllens = rng.random((4, L, L))
@@ -591,13 +591,13 @@ def _shear_kappa_inputs():
     return dCllens, clp, bin1, bin2, combs
 
 
-def test_shear_kappa_block_reduces_to_cmb_lensing_block_for_kappa():
+def test_cmb_lss_block_reduces_to_cmb_lensing_block_for_kappa():
     # With kappa itself as the LSS field, C^kX = C^kk and the block must equal the
     # CMB x lensing one.
-    dCllens, clp, bin1, bin2, combs = _shear_kappa_inputs()
+    dCllens, clp, bin1, bin2, combs = _cmb_lss_inputs()
     cl_kk = np.pi / 2 * clp[: bin1.shape[1]]
 
-    block = shear_kappa_block(dCllens, clp, [cl_kk, cl_kk], [bin1, bin2], 0.5, combs)
+    block = cmb_lss_block(dCllens, clp, [cl_kk, cl_kk], [bin1, bin2], 0.5, combs)
 
     # one CMB datum, columns = tracer1 bins (2) + tracer2 bins (3)
     assert block.shape == (1, 5)
@@ -610,13 +610,13 @@ def test_shear_kappa_block_reduces_to_cmb_lensing_block_for_kappa():
     np.testing.assert_allclose(block, expected)
 
 
-def test_shear_kappa_block_is_linear_in_the_lss_spectrum():
+def test_cmb_lss_block_is_linear_in_the_lss_spectrum():
     # Cov(C^kk, C^kX) is linear in C^kX, not quadratic.
-    dCllens, clp, bin1, _, combs = _shear_kappa_inputs()
+    dCllens, clp, bin1, _, combs = _cmb_lss_inputs()
     cl = np.random.default_rng(6).random(bin1.shape[1]) + 1.0
 
-    block = shear_kappa_block(dCllens, clp, [cl], [bin1], 0.5, combs)
-    doubled = shear_kappa_block(dCllens, clp, [2 * cl], [bin1], 0.5, combs)
+    block = cmb_lss_block(dCllens, clp, [cl], [bin1], 0.5, combs)
+    doubled = cmb_lss_block(dCllens, clp, [2 * cl], [bin1], 0.5, combs)
 
     np.testing.assert_allclose(doubled, 2 * block)
 
@@ -666,18 +666,18 @@ def _fake_lss_like(ells, cl, window):
     )
 
 
-def test_shear_kappa_crosscov_places_lss_spectra_at_their_multipoles():
+def test_cmb_lss_crosscov_places_lss_spectra_at_their_multipoles():
     # The likelihood's spectra and windows start at ell = 3, not 0: the builder
     # must put them back at their multipoles before calling the kernel.
-    from soliket.cross_covariance import shear_kappa_crosscov
+    from soliket.cross_covariance import cmb_lss_crosscov
 
-    dCllens, clp, _, _, combs = _shear_kappa_inputs()
+    dCllens, clp, _, _, combs = _cmb_lss_inputs()
     ells = np.array([3, 4])
     cl = np.array([1.5, 2.5])
     window = np.eye(2)
     like = _fake_lss_like(ells, cl, window)
 
-    block = shear_kappa_crosscov(
+    block = cmb_lss_crosscov(
         _tiny_mflike_sacc(), like, {}, combs, fsky=0.5, derivatives=(None, clp, dCllens)
     )
 
@@ -685,7 +685,7 @@ def test_shear_kappa_crosscov_places_lss_spectra_at_their_multipoles():
     cl_full[ells] = cl
     window_full = np.zeros((2, 5))
     window_full[:, ells] = window
-    expected = shear_kappa_block(dCllens, clp, [cl_full], [window_full], 0.5, combs)
+    expected = cmb_lss_block(dCllens, clp, [cl_full], [window_full], 0.5, combs)
     np.testing.assert_allclose(block, expected)
 
 
@@ -717,3 +717,17 @@ def test_lensing_lss_crosscov_adds_noise_and_aligns_multipoles():
     cov_ell = 2 * cl_kk_total * cl_kg_full / (2 * ell + 1) / 0.4
     expected = kk_window @ np.diag(cov_ell) @ lss_window.T
     np.testing.assert_allclose(block, expected)
+
+
+def test_former_shear_kappa_names_still_work():
+    from soliket.cross_covariance import (
+        cmb_lss_crosscov,
+        lss_kappa_limber,
+        shear_kappa_block,
+        shear_kappa_crosscov,
+        shear_kappa_limber,
+    )
+
+    assert shear_kappa_block is cmb_lss_block
+    assert shear_kappa_crosscov is cmb_lss_crosscov
+    assert shear_kappa_limber is lss_kappa_limber
