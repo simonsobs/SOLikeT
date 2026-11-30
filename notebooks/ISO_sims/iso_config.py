@@ -60,6 +60,11 @@ def runs_dir():
     return data_dir() / "runs" / config_dir().name
 
 
+def covmats_dir():
+    """Proposal covmats for the grids: cobaya-grid picks one per job from this folder."""
+    return runs_dir() / "covmats"
+
+
 # The SOLikeT checkout this module belongs to.
 SOLIKET_ROOT = HERE.parents[1]
 
@@ -428,5 +433,5 @@ def grid_info(level=None):
         "datasets": {
             dataset: dataset_info(dataset, theory, level) for dataset in spec["datasets"]
         },
-        "cov_dir": None,  # set once first runs are available
+        "cov_dir": str(covmats_dir()) if covmats_dir().is_dir() else None,
     }

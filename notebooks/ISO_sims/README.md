@@ -60,7 +60,21 @@ iso_data/                 (or $ISO_DATA)
 │   └── cross/            products spanning several probes (cross-covariance)
 ├── real/                 the data, later
 └── runs/<configuration>/ chains, grid yaml and grid folder, generated yaml
+    └── covmats/          proposal covmats for the grids
 ```
+
+## Proposal covariances
+
+When `runs/<configuration>/covmats/` exists, cobaya-grid picks a covmat for each job
+from the covmats in it, by their file names. Covmats from a previous grid already
+have the right names; this folder must be flat, so gather them with e.g.
+
+```bash
+find <grid folder> -name "*.covmat" -exec cp {} <covmats folder> \;
+```
+
+then regenerate the grid with `generate_grid.ipynb`, which shows the covmat chosen
+for each job.
 
 ## Before committing
 
